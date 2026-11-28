@@ -2055,18 +2055,49 @@ async function getMessaging() {
   });
   return _messaging;
 }
+function withTimeout(promise, ms, message) {
+  return new Promise((resolve, reject) => {
+    const t = setTimeout(() => reject(new Error(message)), ms);
+    Promise.resolve(promise).then(v => { clearTimeout(t); resolve(v); }, er => { clearTimeout(t); reject(er); });
+  });
+}
+const pushMs = (normal) => (typeof window.__pushTimeout === 'number' ? window.__pushTimeout : normal);
+function pushStep(text) { const el = document.getElementById('er-push-note'); if (el) el.textContent = text; }
+// Turns Firebase's technical errors into something a person can act on.
+function friendlyPushError(er) {
+  const code = (er && er.code) || '', msg = (er && er.message) || String(er);
+  if (/permission-blocked|permission/.test(code)) return 'Notifications are blocked for this site. In Chrome: menu (three dots) > Settings > Site settings > Notifications, allow this site, then try again.';
+  if (/service-worker/.test(code)) return 'The app\'s background service could not start (' + code + '). Close Chrome completely, reopen CareCircle, and try again.';
+  if (/token-subscribe|token-unsubscribe/.test(code)) return 'Google refused to register this phone (' + code + '). ' + msg.replace(/^Firebase: /, '').slice(0, 160);
+  return msg.length > 200 ? msg.slice(0, 200) + '...' : msg;
+}
 async function enablePush() {
   if (!pushSupported()) throw new Error('This browser can\'t show notifications here. On iPhone, add CareCircle to your Home Screen and open it from there.');
-  let perm = Notification.permission;
-  if (perm === 'default') perm = await Notification.requestPermission();
-  if (perm !== 'granted') throw new Error('Notifications are blocked for this site. Allow them in your browser\'s site settings, then try again.');
-  const messaging = await getMessaging();
-  const reg = await navigator.serviceWorker.ready;
-  const t = await messaging.getToken({ vapidKey: VAPID_KEY, serviceWorkerRegistration: reg });
-  if (!t) throw new Error('Could not set up notifications on this phone. Please try again.');
-  await callApi('registerPushToken', { pushToken: t, ua: (navigator.userAgent || '').slice(0, 80) });
-  try { localStorage.setItem(PUSH_TOKEN_KEY, t); } catch (e) {}
-  currentUser.chPush = true;
+  try {
+    // Step 1 must start immediately inside the tap, or Chrome will not show the permission question.
+    let perm = Notification.permission;
+    if (perm === 'default') {
+      pushStep('Step 1 of 4: asking your phone for permission... (tap Allow)');
+      perm = await withTimeout(Notification.requestPermission(), pushMs(60000), 'Your phone did not show the permission question. In Chrome: menu (three dots) > Settings > Site settings > Notifications, allow this site, then try again.');
+    }
+    if (perm !== 'granted') throw new Error('Notifications are blocked for this site. In Chrome: menu (three dots) > Settings > Site settings > Notifications, allow this site, then try again.');
+    pushStep('Step 2 of 4: loading the notification service...');
+    const messaging = await withTimeout(getMessaging(), pushMs(20000), 'Could not load the notification service from Google. Check your connection and turn off any ad blocker or data saver, then try again.');
+    pushStep('Step 3 of 4: starting the app\'s background service...');
+    const existing = await withTimeout(navigator.serviceWorker.getRegistration(), pushMs(10000), 'The app\'s background service did not answer. Close Chrome completely, reopen CareCircle, and try again.');
+    if (!existing) throw new Error('The app\'s background service is not running. Close Chrome completely, reopen CareCircle, wait a few seconds, and try again.');
+    const reg = await withTimeout(navigator.serviceWorker.ready, pushMs(15000), 'The app\'s background service did not start. Close Chrome completely, reopen CareCircle, and try again.');
+    pushStep('Step 4 of 4: registering this phone...');
+    const t = await withTimeout(messaging.getToken({ vapidKey: VAPID_KEY, serviceWorkerRegistration: reg }), pushMs(25000), 'Google did not answer when registering this phone. Check your connection and try again.');
+    if (!t) throw new Error('Could not set up notifications on this phone. Please try again.');
+    await withTimeout(callApi('registerPushToken', { pushToken: t, ua: (navigator.userAgent || '').slice(0, 80) }), pushMs(30000), 'The CareCircle server did not answer. Try again in a moment.');
+    try { localStorage.setItem(PUSH_TOKEN_KEY, t); } catch (er) {}
+    currentUser.chPush = true;
+    pushStep('On for this phone.');
+  } catch (er) {
+    pushStep('');
+    throw new Error(friendlyPushError(er));
+  }
 }
 async function disablePush() {
   const t = storedPushToken();
@@ -2120,7 +2151,7 @@ async function saveEmailReminders() {
   const viaEmail = document.getElementById('er-ch-email').checked, viaPush = document.getElementById('er-ch-push').checked;
   if ((due || missed || appt) && !viaEmail && !viaPush) { err.textContent = 'Pick at least one way to get them: phone notifications or email.'; err.classList.add('show'); return; }
   reminderSaveInFlight = true;
-  const btn = document.getElementById('er-save-btn'); btn.disabled = true;
+  const btn = document.getElementById('er-save-btn'); btn.disabled = true; const btnText = btn.textContent; if (viaPush && !thisPhoneOn()) btn.textContent = 'Setting up...';
   try {
     if (viaPush && !thisPhoneOn()) await enablePush();
     if (!viaPush && thisPhoneOn()) await disablePush();
@@ -2132,7 +2163,7 @@ async function saveEmailReminders() {
   } catch (e) {
     err.textContent = e.message; err.classList.add('show');
     document.getElementById('er-ch-push').checked = thisPhoneOn();
-  } finally { reminderSaveInFlight = false; btn.disabled = false; }
+  } finally { reminderSaveInFlight = false; btn.disabled = false; btn.textContent = btnText; }
 }
 async function sendTestNotification() {
   const err = document.getElementById('er-error'); err.classList.remove('show');
