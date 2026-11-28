@@ -196,7 +196,7 @@ select.form-input { -webkit-appearance: none; appearance: none; cursor: pointer;
 .med-times { display: flex; gap: 6px; flex-wrap: wrap; }
 .time-chip { background: var(--card); border: 1px solid var(--border); border-radius: 20px; padding: 4px 10px; font-size: 13px; font-weight: 600; color: var(--text); }
 .time-chip.confirmed { background: var(--success-faint); border-color: var(--success); color: var(--success); }
-.take-btn { background: var(--sage); color: white; border: none; border-radius: 10px; padding: 10px 18px; font-family: var(--font); font-size: 14px; font-weight: 700; cursor: pointer; min-height: 44px; display: flex; align-items: center; gap: 6px; }
+.take-btn { margin-left: auto; background: var(--sage); color: white; border: none; border-radius: 10px; padding: 10px 18px; font-family: var(--font); font-size: 14px; font-weight: 700; cursor: pointer; min-height: 44px; display: flex; align-items: center; gap: 6px; }
 .take-btn:hover { background: var(--sage-light); }
 .take-btn.done { background: var(--success-faint); color: var(--success); }
 
@@ -956,7 +956,7 @@ span.flatpickr-weekday { color: var(--text-muted); font-weight: 700; }
 
     <!-- HOME -->
     <div class="screen active" id="screen-home">
-      <div id="viewer-banner" style="display:none;background:var(--slate);color:var(--text-secondary);font-size:13px;font-weight:600;padding:10px 14px;border-radius:12px;margin:0 0 12px;">You have view-only access. You can see everything but can't make changes.</div>
+      <div id="viewer-banner" style="display:none;background:var(--slate);color:var(--text-secondary);font-size:13px;font-weight:600;padding:10px 14px;border-radius:12px;margin:12px 0;">You have view-only access. You can see everything but can't make changes.</div>
       <div class="greeting">
         <h1 id="greeting-text"></h1>
         <p id="greeting-sub"></p>
@@ -1082,6 +1082,7 @@ span.flatpickr-weekday { color: var(--text-muted); font-weight: 700; }
         <div style="font-size:14px;opacity:0.88;line-height:1.6;" id="em-conditions"></div>
       </div>
 
+      <button class="btn btn-primary" id="em-empty-cta" style="display:none;width:calc(100% - 32px);margin:0 16px 10px;" onclick="editHealthSummary()">Add health information</button>
       <button class="share-btn" data-perm="manageHealth" onclick="openShareModal()">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
         Share emergency card
@@ -1562,7 +1563,7 @@ span.flatpickr-weekday { color: var(--text-muted); font-weight: 700; }
 
       <div class="t-sub" style="padding:14px 20px 6px;font-size:12px;letter-spacing:0.06em;text-transform:uppercase;">Reminders</div>
       <div class="settings-row" onclick="toggleMedReminders()">
-        <div><div class="settings-label">Medication reminders</div><div class="settings-sub">Notify 10 min before and when a dose is due — only while this app is open in a browser tab</div></div>
+        <div><div class="settings-label">App alerts</div><div class="settings-sub">Pop-up alerts 10 min before and when a dose is due. Only works while this app is open</div></div>
         <button class="toggle" id="reminders-toggle" aria-label="Toggle medication reminders"></button>
       </div>
       <div class="settings-row" onclick="openEmailRemindersModal()">
@@ -2860,6 +2861,8 @@ let emergencyContacts = [];
 
 function renderEmergencyCard() {
   const s = healthSummary;
+  const cta = document.getElementById('em-empty-cta');
+  if (cta) cta.style.display = ((!s || !s.name || s.name === 'Not added yet') && can('manageHealth')) ? '' : 'none';
   document.getElementById('em-name').textContent = s ? s.name : 'Not added yet';
 
   let dobLabel = 'Date of birth not added';
@@ -3035,7 +3038,7 @@ function medCardHTML(m) {
         ${can('confirmMeds') ? `<button class="take-btn${done ? ' done' : ''}" ${done ? 'disabled' : ''} data-id="${esc(m.id)}" data-slot="${esc(next || '')}" onclick="confirmMedBtn(this)">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"/></svg>
           ${esc(label)}
-        </button>` : `<span class="pill ${done ? 'pill-slate' : 'pill-amber'}">${done ? 'Confirmed' : 'Not confirmed yet'}</span>`}
+        </button>` : `<span class="pill ${done ? 'pill-slate' : 'pill-amber'}">${done ? 'Confirmed' : (times.length > 1 ? esc(next) + ' not confirmed yet' : 'Not confirmed yet')}</span>`}
       </div>
       ${can('manageMedications') ? `<div style="display:flex;gap:8px;padding:12px 16px 16px;">
         <button class="btn btn-secondary btn-sm" style="flex:1;" onclick="openMedModal('${esc(m.id)}')">Edit</button>
@@ -3991,7 +3994,7 @@ function renderSeniorMode() {
   document.getElementById('senior-list').innerHTML = slots.length ? slots.map(s => {
     const future = s.minutes !== null && s.minutes > now;
     let button;
-    if (s.confirmed) button = `<button disabled style="${base}background:var(--success);color:white;cursor:default;">${check}Confirmed \u2713</button>`;
+    if (s.confirmed) button = `<button disabled style="${base}background:var(--success);color:white;cursor:default;">${check}Confirmed</button>`;
     else if (future) button = `<button disabled style="${base}background:var(--slate);color:var(--text-muted);cursor:default;">Not yet \u2014 ${esc(s.slot)}</button>`;
     else if (!can('confirmMeds')) button = `<button disabled style="${base}background:var(--slate);color:var(--text-muted);cursor:default;">View only</button>`;
     else button = `<button data-id="${esc(s.med.id)}" data-slot="${esc(s.slot)}" onclick="seniorConfirmBtn(this)" style="${base}background:var(--sage);color:white;cursor:pointer;">${check}I took it</button>`;
