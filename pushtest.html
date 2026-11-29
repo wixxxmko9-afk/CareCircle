@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex, nofollow"><meta name="referrer" content="no-referrer">
+<title>Notification check - CareCircle</title>
+<style>
+:root{--navy:#1E2D4A;--sage:#4A7C6F;--bg:#F7F5F0;--card:#fff;--text:#1A2332;--muted:#6B7A8D;--line:#E3E7EC;--red:#B8342B;--ok:#2E7D5B}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:16px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Inter,Arial,sans-serif}
+main{max-width:520px;margin:0 auto;padding:20px 16px 60px}
+h1{font-size:24px;color:var(--navy);margin:0 0 4px}p{margin:6px 0 14px;color:var(--muted)}
+button{display:block;width:100%;margin:10px 0;padding:14px;border:0;border-radius:12px;background:var(--sage);color:#fff;font-size:16px;font-weight:600;font-family:inherit}
+button.sec{background:#E8EDF3;color:var(--navy)}button:disabled{opacity:.55}
+#log{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;margin-top:14px;font:13px/1.55 ui-monospace,Menlo,Consolas,monospace;white-space:pre-wrap;word-break:break-word;min-height:120px}
+.ok{color:var(--ok)}.bad{color:var(--red);font-weight:700}.step{margin-top:18px;font-weight:700;color:var(--navy)}
+</style></head><body><main>
+<h1>Notification check</h1>
+<p>Do the steps in order. Then tap <b>Copy result</b> and send it to the developer. It contains no passwords or personal data.</p>
+<div class="step">Step 1</div>
+<button id="b1">1. Check this phone</button>
+<div class="step">Step 2</div>
+<button id="b2">2. Ask permission for notifications</button>
+<div class="step">Step 3</div>
+<button id="b3" class="sec">3. Show a test notification (no Google involved)</button>
+<div class="step">Step 4</div>
+<button id="b4">4. Register this phone with Firebase</button>
+<button id="copy" class="sec">Copy result</button>
+<div id="log" aria-live="polite">Waiting for step 1...</div>
+<script>
+const CFG = { apiKey: "AIzaSyB-k46BhhLX9pMYV1WCyepEquS9XGR8_2k", authDomain: "carecircle-5a03f.firebaseapp.com", projectId: "carecircle-5a03f", storageBucket: "carecircle-5a03f.firebasestorage.app", messagingSenderId: "188414030926", appId: "1:188414030926:web:01d861ef6377d59586ff1f" };
+const VAPID = 'BL-2i_B1jZcmTqS9WW8k7-sTh0F8SfG5LEYLS7eQvlJjtTmhpUS_7oITx82rIgPL_7Ia1MH6OEW21HZvf07RDGk';
+const FB = ['https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js', 'https://www.gstatic.com/firebasejs/10.12.2/firebase-messaging-compat.js'];
+const log = document.getElementById('log'); let lines = [];
+function say(kind, text) { lines.push((kind === 'ok' ? '[OK]   ' : kind === 'bad' ? '[FAIL] ' : '       ') + text); render(); }
+function render() { log.innerHTML = lines.map(l => l.startsWith('[OK]') ? '<span class="ok">' + esc(l) + '</span>' : l.startsWith('[FAIL]') ? '<span class="bad">' + esc(l) + '</span>' : esc(l)).join('\n'); }
+function esc(s) { return String(s).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c])); }
+const timeout = (p, ms, msg) => new Promise((res, rej) => { const t = setTimeout(() => rej(new Error(msg)), ms); Promise.resolve(p).then(v => { clearTimeout(t); res(v); }, e => { clearTimeout(t); rej(e); }); });
+const loadJs = (src) => new Promise((res, rej) => { const s = document.createElement('script'); s.src = src; s.onload = res; s.onerror = () => rej(new Error('could not load ' + src)); document.head.appendChild(s); });
+
+document.getElementById('b1').onclick = async () => {
+  lines = []; say('', 'Time: ' + new Date().toString());
+  say('', 'Address: ' + location.origin + location.pathname);
+  say(window.isSecureContext ? 'ok' : 'bad', 'Secure connection (the browser trusts this page): ' + (window.isSecureContext ? 'yes' : 'NO - notifications cannot work on a page like this'));
+  say('', 'Installed as an app: ' + ((window.matchMedia && matchMedia('(display-mode: standalone)').matches) ? 'yes' : 'no (browser tab)'));
+  say('', 'Browser: ' + (navigator.userAgent.match(/(Chrome|Firefox|Safari|Edg|SamsungBrowser)\/[\d.]+/) || ['unknown'])[0]);
+  say('serviceWorker' in navigator ? 'ok' : 'bad', 'Background service support: ' + ('serviceWorker' in navigator));
+  say('PushManager' in window ? 'ok' : 'bad', 'Push support: ' + ('PushManager' in window));
+  say('Notification' in window ? 'ok' : 'bad', 'Notification support: ' + ('Notification' in window));
+  if ('Notification' in window) say(Notification.permission === 'granted' ? 'ok' : (Notification.permission === 'denied' ? 'bad' : ''), 'Permission now: ' + Notification.permission + (Notification.permission === 'denied' ? '  (BLOCKED - allow it in Chrome: lock icon > Permissions > Notifications)' : ''));
+  if (!('serviceWorker' in navigator)) return;
+  try {
+    const reg = await timeout(navigator.serviceWorker.getRegistration(), 8000, 'timed out asking for the background service');
+    if (!reg) { say('', 'No background service registered yet. Trying to register sw.js ...'); await navigator.serviceWorker.register('sw.js'); }
+    const r2 = await timeout(navigator.serviceWorker.ready, 15000, 'the background service did not start within 15 seconds');
+    say('ok', 'Background service is running: ' + (r2.active ? r2.active.scriptURL : '(no active worker)'));
+  } catch (e) { say('bad', 'Background service: ' + e.message); }
+  try {
+    const t = await (await fetch('sw.js?' + Date.now(), { cache: 'no-store' })).text();
+    say(/carecircle-v2/.test(t) ? 'ok' : 'bad', 'sw.js on the website is the NEW version (has carecircle-v2): ' + /carecircle-v2/.test(t));
+    say(/firebase-messaging-compat/.test(t) ? 'ok' : 'bad', 'sw.js can show notifications (has Firebase messaging): ' + /firebase-messaging-compat/.test(t));
+    say('', 'sw.js size: ' + t.length + ' characters (expected about 1887)');
+  } catch (e) { say('bad', 'Could not read sw.js: ' + e.message); }
+  try {
+    const h = await (await fetch('index.html?' + Date.now(), { cache: 'no-store' })).text();
+    say(/Step 4 of 4/.test(h) ? 'ok' : 'bad', 'index.html on the website is the NEWEST version (shows setup steps): ' + /Step 4 of 4/.test(h));
+    say(/Reminders &amp; notifications/.test(h) ? 'ok' : 'bad', 'index.html has "Reminders & notifications": ' + /Reminders &amp; notifications/.test(h));
+  } catch (e) { say('bad', 'Could not read index.html: ' + e.message); }
+  say('', 'Step 1 done. Now do step 2.');
+};
+document.getElementById('b2').onclick = async () => {
+  if (!('Notification' in window)) return say('bad', 'This browser has no notification support.');
+  say('', 'Asking for permission... (tap Allow if a question appears)');
+  try {
+    const p = await timeout(Notification.requestPermission(), 60000, 'no answer within 60 seconds - the question may be hidden');
+    say(p === 'granted' ? 'ok' : 'bad', 'Permission result: ' + p + (p !== 'granted' ? '  (not allowed - fix it in Chrome: lock icon > Permissions > Notifications > Allow)' : ''));
+  } catch (e) { say('bad', e.message); }
+};
+document.getElementById('b3').onclick = async () => {
+  try {
+    if (Notification.permission !== 'granted') return say('bad', 'Do step 2 first and allow notifications.');
+    const reg = await timeout(navigator.serviceWorker.ready, 15000, 'background service not ready');
+    await reg.showNotification('CareCircle local test', { body: 'If you can see this, your phone can show notifications.', icon: 'icons/icon-192.png', tag: 'local-test' });
+    say('ok', 'Asked the phone to show a notification NOW. Did one appear at the top of the screen? If NOT, check Android Settings > Apps > Chrome > Notifications, and turn off Do Not Disturb.');
+  } catch (e) { say('bad', 'Could not show a notification: ' + e.message); }
+};
+document.getElementById('b4').onclick = async () => {
+  try {
+    if (Notification.permission !== 'granted') return say('bad', 'Do step 2 first and allow notifications.');
+    say('', 'Loading Firebase from Google ...');
+    if (!window.firebase) for (const s of FB) await timeout(loadJs(s), 20000, 'timed out loading ' + s);
+    say('ok', 'Firebase loaded.');
+    if (!firebase.apps.length) firebase.initializeApp(CFG);
+    const reg = await timeout(navigator.serviceWorker.ready, 15000, 'the background service did not start');
+    say('', 'Asking Google for this phone\'s notification address ...');
+    const tok = await timeout(firebase.messaging().getToken({ vapidKey: VAPID, serviceWorkerRegistration: reg }), 25000, 'Google did not answer within 25 seconds');
+    say(tok ? 'ok' : 'bad', tok ? 'Got a notification address for this phone: ' + tok.slice(0, 14) + '... (' + tok.length + ' characters)' : 'Google returned an empty address.');
+    if (tok) say('ok', 'Everything works up to here. Now open the CareCircle app > gear > Reminders & notifications and set it up.');
+  } catch (e) { say('bad', 'Firebase step failed: ' + (e.code ? e.code + ' - ' : '') + (e.message || e)); }
+};
+document.getElementById('copy').onclick = async () => {
+  const text = lines.join('\n');
+  try { await navigator.clipboard.writeText(text); say('', '(copied)'); }
+  catch (e) { const r = document.createRange(); r.selectNodeContents(log); const s = getSelection(); s.removeAllRanges(); s.addRange(r); say('', '(select and copy the text above)'); }
+};
+</script></main></body></html>
